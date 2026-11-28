@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
+from core import paths
 from core.model import IslandContent, Priority, Urgency
 from main import Application
 
@@ -310,8 +311,22 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
+    # This scenario toggles plugins on and off, and the plugin manager
+    # persists that. Snapshot the real settings file and put it back
+    # afterwards: a test that quietly edits the user's configuration and
+    # leaves it edited is how the next run mysteriously fails.
+    settings_path = paths.settings_file()
+    try:
+        original_settings = settings_path.read_bytes()
+    except OSError:
+        original_settings = None
+
     controller = Application(app)
+    # Do not inherit whatever the user last chose; this run is about the
+    # plugin system, so switch it on in memory before anything starts.
+    controller.settings.set("providers.plugins", True)
     controller.start()
+    controller.plugins.discover()
 
     with tempfile.TemporaryDirectory(prefix="island-plugins-") as raw:
         scenario = Scenario(controller, Path(raw))
@@ -319,9 +334,12 @@ def main() -> int:
         QTimer.singleShot(60000, controller.shutdown)
         app.exec()
 
-    # Leave the user's settings as they were: the scenario toggled one.
-    controller.settings.set("plugins.pomodoro.enabled", False)
-    controller.settings.save()
+    # Put the user's settings back exactly as they were found.
+    if original_settings is not None:
+        try:
+            settings_path.write_bytes(original_settings)
+        except OSError as exc:
+            print(f"warning: could not restore {settings_path}: {exc}")
 
     print("\n".join(log))
     if failures:

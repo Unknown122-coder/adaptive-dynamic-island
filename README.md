@@ -317,6 +317,7 @@ all themeable, including a custom cubic bezier.
 .venv\Scripts\python.exe scripts/e2e_activity.py  # drive the real CLI against the app
 .venv\Scripts\python.exe scripts/e2e_drop.py      # drive a real drop through the app
 .venv\Scripts\python.exe scripts/e2e_clipboard.py # drive the real clipboard
+.venv\Scripts\python.exe scripts/e2e_glass.py     # drive the real pointer
 .venv\Scripts\python.exe scripts/e2e_plugins.py   # load and contain real plugins
 .venv\Scripts\python.exe scripts/check_vision.py  # camera and face detection
 .venv\Scripts\python.exe scripts/check_media.py   # OCR, compression and conversion

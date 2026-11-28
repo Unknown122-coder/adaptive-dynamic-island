@@ -145,6 +145,7 @@ class IslandWindow(QWidget):
         # Tracks the pointer without taking it, so the island can fade and
         # become click-through while still knowing when to come back.
         self._cursor = CursorWatcher(parent=self)
+        self._cursor.set_rect_provider(self.pill_global_rect)
         self._cursor.entered.connect(self._on_cursor_entered)
         self._cursor.left.connect(self._on_cursor_left)
         self._cursor.dwelled.connect(self._on_cursor_dwelled)
@@ -374,11 +375,6 @@ class IslandWindow(QWidget):
     def _apply_pill_rect(self, pill: QRect, animate: bool) -> None:
         self._pill_rect = QRect(
             SHADOW_PAD, 0, pill.width(), pill.height()
-        )
-        # The watcher needs the pill in screen coordinates, and the pill
-        # moves whenever the island morphs.
-        self._cursor.set_rect(
-            QRect(pill.x(), pill.y(), pill.width(), pill.height())
         )
         target = self._window_rect_for(pill)
         if animate and self.isVisible():

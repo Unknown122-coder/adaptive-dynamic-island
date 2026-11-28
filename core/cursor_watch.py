@@ -12,22 +12,25 @@ everywhere on the machine, which is an enormous amount of access to
 take for the sake of fading a pill. Reading the pointer position is a
 far smaller ask, and it is all the island actually needs.
 
-So this polls ``GetCursorPos``. The call costs around a microsecond,
-and at sixteen reads a second the whole watcher is lost in the noise of
-the measurement. It learns nothing about clicks, keys or window
-contents.
+So this polls the pointer position. At sixteen reads a second the whole
+watcher is lost in the noise of a CPU measurement, and it learns nothing
+about clicks, keys or window contents.
+
+It reads through ``QCursor.pos`` rather than Win32 ``GetCursorPos``, and
+that is not a style preference. ``GetCursorPos`` answers in physical
+pixels while every Qt rectangle is in logical ones, so on a display
+scaled to 150% the two disagree by half again. The first version of this
+module mixed them, and the island ended up reacting to a strip of screen
+two thirds of the way toward itself: hovering a browser tab made it
+fade, and hovering the island did nothing at all. ``QCursor.pos``
+returns the same coordinate space as the geometry it is compared
+against, on every scale factor and across mixed-DPI monitors.
 """
 
 from __future__ import annotations
 
-import ctypes
-from ctypes import wintypes
-
 from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
-
-_user32 = ctypes.WinDLL("user32", use_last_error=True)
-_user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
-_user32.GetCursorPos.restype = wintypes.BOOL
+from PySide6.QtGui import QCursor
 
 DEFAULT_INTERVAL_MS = 60
 DEFAULT_DWELL_MS = 500
@@ -37,10 +40,11 @@ DEFAULT_TOLERANCE_PX = 4
 
 
 def cursor_position() -> QPoint | None:
-    point = wintypes.POINT()
-    if not _user32.GetCursorPos(ctypes.byref(point)):
+    """The pointer, in the same logical coordinates as widget geometry."""
+    try:
+        return QCursor.pos()
+    except RuntimeError:
         return None
-    return QPoint(int(point.x), int(point.y))
 
 
 class CursorWatcher(QObject):
@@ -65,6 +69,7 @@ class CursorWatcher(QObject):
     ) -> None:
         super().__init__(parent)
         self._rect = QRect()
+        self._rect_provider = None
         self._inside = False
         self._dwell_ms = max(0, int(dwell_ms))
         self._tolerance = max(0, int(tolerance_px))
@@ -79,8 +84,26 @@ class CursorWatcher(QObject):
     # ---- control ---------------------------------------------------------
 
     def set_rect(self, rect: QRect) -> None:
-        """The region to watch, in global screen coordinates."""
+        """A fixed region to watch, in logical screen coordinates."""
         self._rect = QRect(rect)
+        self._rect_provider = None
+
+    def set_rect_provider(self, provider) -> None:
+        """Ask for the region on every poll instead of caching it.
+
+        The island moves whenever it morphs, and a rectangle captured
+        before a 340 ms animation is wrong for the whole of it. Asking
+        each time costs two attribute reads and is always right.
+        """
+        self._rect_provider = provider
+
+    def _current_rect(self) -> QRect:
+        if self._rect_provider is not None:
+            try:
+                return self._rect_provider()
+            except RuntimeError:
+                return QRect()
+        return self._rect
 
     def set_dwell(self, milliseconds: int) -> None:
         self._dwell_ms = max(0, int(milliseconds))
@@ -120,10 +143,11 @@ class CursorWatcher(QObject):
         Split out from :meth:`_tick` so the state machine can be tested by
         feeding it a path, rather than by moving the user's real pointer.
         """
-        if self._rect.isEmpty():
+        rect = self._current_rect()
+        if rect.isEmpty():
             return
 
-        inside = self._rect.contains(position)
+        inside = rect.contains(position)
         if inside and not self._inside:
             self._inside = True
             self._anchor = position
