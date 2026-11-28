@@ -102,7 +102,7 @@ inside its memory budget:
 The island sits where a maximised browser puts its tab strip, which would
 make it an obstacle. Move the pointer through it and it fades to glass
 and stops taking input, so your click lands on the tab underneath. Stop
-on it for half a second and it opens instead.
+on it for a second and it opens instead.
 
 Anything with buttons stays solid, because a warning you can see through
 and cannot click would be worse than no warning.

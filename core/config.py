@@ -43,8 +43,9 @@ DEFAULTS: dict[str, Any] = {
         # How see-through the island goes. 0 would be invisible, 1 solid.
         "glass_opacity": 0.22,
         # How long the pointer must be still before the island decides the
-        # pause was deliberate and opens.
-        "dwell_ms": 500,
+        # pause was deliberate and opens. A full second: anything shorter
+        # fires while you are still deciding which tab to click.
+        "dwell_ms": 1000,
         # Legacy escape hatch: ignore the mouse whenever there is nothing
         # to click. Superseded by hover_mode, kept for anyone relying on it.
         "click_through_when_passive": False,

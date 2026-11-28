@@ -58,7 +58,7 @@ class Application(QObject):
         self.window.set_hover_mode(
             str(self.settings.get("behaviour.hover_mode", "glass")),
             glass_opacity=self.settings.number("behaviour.glass_opacity", 0.22),
-            dwell_ms=self.settings.integer("behaviour.dwell_ms", 500),
+            dwell_ms=self.settings.integer("behaviour.dwell_ms", 1000),
         )
         self.arbiter.content_changed.connect(self._on_content)
         self.panel = ControlPanel(

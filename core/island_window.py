@@ -507,7 +507,7 @@ class IslandWindow(QWidget):
     # ---- glass -------------------------------------------------------
 
     def set_hover_mode(self, mode: str, glass_opacity: float = 0.22,
-                       dwell_ms: int = 500) -> None:
+                       dwell_ms: int = 1000) -> None:
         """How the island reacts to the pointer passing over it.
 
         ``glass``  fade and let clicks through, open only on a deliberate

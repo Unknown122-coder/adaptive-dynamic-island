@@ -225,8 +225,8 @@ class Scenario:
             )
             self.next_step()
 
-        # Comfortably past the dwell threshold.
-        self.after(1400, verify)
+        # Comfortably past the one second dwell threshold.
+        self.after(2000, verify)
 
     def step_leave(self) -> None:
         log.append("\n7. pointer taken away again")

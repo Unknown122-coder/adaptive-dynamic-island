@@ -33,7 +33,7 @@ from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
 from PySide6.QtGui import QCursor
 
 DEFAULT_INTERVAL_MS = 60
-DEFAULT_DWELL_MS = 500
+DEFAULT_DWELL_MS = 1000
 # How far the pointer may drift and still count as held still. A few
 # pixels of hand tremor should not cancel a deliberate pause.
 DEFAULT_TOLERANCE_PX = 4
