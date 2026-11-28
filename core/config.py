@@ -33,10 +33,20 @@ DEFAULTS: dict[str, Any] = {
         # Seconds of ambient content before the island collapses to its
         # smallest state. 0 keeps it always visible.
         "idle_collapse_seconds": 0,
-        # When true, a collapsed pill with no buttons ignores the mouse
-        # entirely, so a click passes through to the window beneath. It
-        # also means the island can no longer be hovered open, which is
-        # why it is off by default.
+        # What the island does when the pointer crosses it. It sits where
+        # a maximised browser puts its tab strip, so this matters.
+        #   "glass"  fade out and let the click through, and open only if
+        #            the pointer actually stops there. The default.
+        #   "expand" open on hover and take the click.
+        #   "ignore" do not react to the pointer at all.
+        "hover_mode": "glass",
+        # How see-through the island goes. 0 would be invisible, 1 solid.
+        "glass_opacity": 0.22,
+        # How long the pointer must be still before the island decides the
+        # pause was deliberate and opens.
+        "dwell_ms": 500,
+        # Legacy escape hatch: ignore the mouse whenever there is nothing
+        # to click. Superseded by hover_mode, kept for anyone relying on it.
         "click_through_when_passive": False,
     },
     "providers": {

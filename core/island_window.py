@@ -15,9 +15,13 @@ Design notes that matter for the result rather than the code:
 * **No timer runs unless it has to.** The shimmer animation exists only
   while indeterminate progress is on screen. At rest the window schedules
   nothing at all, which is what makes a sub-1% idle CPU figure reachable.
-* **Hover intent, not hover.** Opening on raw ``enterEvent`` makes the
-  island twitch every time the cursor crosses the top of the screen on its
-  way to a browser tab. Both directions are delayed.
+* **Glass, not obstruction.** The island sits exactly where a maximised
+  browser puts its tab strip. Moving the pointer through it fades it to
+  glass and stops it taking input, so the click lands on the tab
+  underneath; resting on it opens it instead. Windows will not let one
+  window do both, because the style that ignores clicks also blocks
+  hover, so the pointer is tracked separately by
+  :mod:`core.cursor_watch`.
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from core import geometry, glyphs
+from core.cursor_watch import CursorWatcher
 from core.model import Action, IslandContent, Urgency
 from core.osbridge import window_style
 from core.theme import Theme
@@ -86,6 +91,9 @@ class IslandWindow(QWidget):
         self._pill_rect = QRect()
         self._passive_click_through = False
         self._pinned = False
+        self._hover_mode = "glass"
+        self._glass = False
+        self._glass_opacity = 0.22
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -132,6 +140,18 @@ class IslandWindow(QWidget):
         self._topmost_timer.setInterval(5000)
         self._topmost_timer.timeout.connect(self._reassert)
         self._topmost_timer.start()
+
+        # -- glass ------------------------------------------------------
+        # Tracks the pointer without taking it, so the island can fade and
+        # become click-through while still knowing when to come back.
+        self._cursor = CursorWatcher(parent=self)
+        self._cursor.entered.connect(self._on_cursor_entered)
+        self._cursor.left.connect(self._on_cursor_left)
+        self._cursor.dwelled.connect(self._on_cursor_dwelled)
+
+        self._glass_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._glass_anim.setDuration(180)
+        self._glass_anim.setEasingCurve(QEasingCurve(QEasingCurve.Type.OutCubic))
 
         self._fonts_built = False
         self._f_title = QFont()
@@ -209,6 +229,9 @@ class IslandWindow(QWidget):
             self._stop_shimmer()
             self.hide()
             return
+
+        if self._glass and not self._content_allows_glass(content):
+            self._leave_glass()
 
         was_hidden = not self.isVisible()
         if not animate:
@@ -352,6 +375,11 @@ class IslandWindow(QWidget):
         self._pill_rect = QRect(
             SHADOW_PAD, 0, pill.width(), pill.height()
         )
+        # The watcher needs the pill in screen coordinates, and the pill
+        # moves whenever the island morphs.
+        self._cursor.set_rect(
+            QRect(pill.x(), pill.y(), pill.width(), pill.height())
+        )
         target = self._window_rect_for(pill)
         if animate and self.isVisible():
             self._morph.stop()
@@ -413,6 +441,11 @@ class IslandWindow(QWidget):
         hwnd = int(self.winId())
         if not hwnd:
             return
+        if self._glass:
+            # The whole point: while faded, the click belongs to whatever
+            # is underneath.
+            window_style.set_click_through(hwnd, enabled=True)
+            return
         if not self._passive_click_through:
             window_style.set_click_through(hwnd, enabled=False)
             return
@@ -458,7 +491,11 @@ class IslandWindow(QWidget):
         super().enterEvent(event)
         self._hovered = True
         self._close_timer.stop()
-        if self._content is not None and not self._expanded:
+        if (
+            self._hover_mode == "expand"
+            and self._content is not None
+            and not self._expanded
+        ):
             self._open_timer.start()
         self.update()
 
@@ -471,6 +508,100 @@ class IslandWindow(QWidget):
             self._close_timer.start()
         self.update()
 
+    # ---- glass -------------------------------------------------------
+
+    def set_hover_mode(self, mode: str, glass_opacity: float = 0.22,
+                       dwell_ms: int = 500) -> None:
+        """How the island reacts to the pointer passing over it.
+
+        ``glass``  fade and let clicks through, open only on a deliberate
+                   pause. The default, and the only one that keeps the
+                   space underneath usable.
+        ``expand`` the old behaviour: open on hover and take the click.
+        ``ignore`` never react to the pointer at all.
+        """
+        self._hover_mode = mode if mode in ("glass", "expand", "ignore") else "glass"
+        self._glass_opacity = max(0.05, min(1.0, float(glass_opacity)))
+        self._cursor.set_dwell(dwell_ms)
+        if self._hover_mode == "glass":
+            self._cursor.start()
+        else:
+            self._cursor.stop()
+            self._leave_glass()
+        self._refresh_interactivity()
+
+    @property
+    def hover_mode(self) -> str:
+        return self._hover_mode
+
+    @property
+    def is_glass(self) -> bool:
+        return self._glass
+
+    def pill_global_rect(self) -> QRect:
+        """The visible pill in screen coordinates, ignoring shadow padding."""
+        local = self._pill_rect
+        return QRect(
+            self.x() + local.x(),
+            self.y() + local.y(),
+            local.width(),
+            local.height(),
+        )
+
+    def _content_allows_glass(self, content: IslandContent | None) -> bool:
+        """Glass only when there is nothing on the island worth clicking.
+
+        Takes the content explicitly rather than reading the current one,
+        so an incoming item can be judged before it is installed. A
+        warning that arrived while the island was faded has to make it
+        solid immediately, not after the next repaint.
+        """
+        if self._hover_mode != "glass" or self._pinned or self._drag_active:
+            return False
+        if content is None:
+            return False
+        # Anything with buttons, or anything that opened itself because it
+        # matters, stays solid and clickable.
+        return not content.actions and not content.auto_expand
+
+    def _may_go_glass(self) -> bool:
+        return self._content_allows_glass(self._content)
+
+    def _enter_glass(self) -> None:
+        if self._glass or not self._may_go_glass():
+            return
+        self._glass = True
+        self._animate_opacity(self._glass_opacity)
+        self._refresh_interactivity()
+
+    def _leave_glass(self) -> None:
+        if not self._glass:
+            return
+        self._glass = False
+        self._animate_opacity(1.0)
+        self._refresh_interactivity()
+
+    def _animate_opacity(self, target: float) -> None:
+        self._glass_anim.stop()
+        self._glass_anim.setStartValue(self.windowOpacity())
+        self._glass_anim.setEndValue(target)
+        self._glass_anim.start()
+
+    def _on_cursor_entered(self) -> None:
+        self._enter_glass()
+
+    def _on_cursor_left(self) -> None:
+        self._leave_glass()
+        if self._expanded and not self._pinned:
+            self._close_timer.start()
+
+    def _on_cursor_dwelled(self) -> None:
+        """The pointer stopped here, so this is deliberate."""
+        if self._hover_mode != "glass":
+            return
+        self._leave_glass()
+        self.set_expanded(True)
+
     def set_pinned(self, pinned: bool) -> None:
         """Hold the island open regardless of the mouse.
 
@@ -481,6 +612,7 @@ class IslandWindow(QWidget):
         self._pinned = bool(pinned)
         if pinned:
             self._close_timer.stop()
+            self._leave_glass()
             self.set_expanded(True)
         elif not self._hovered:
             self._close_timer.start()

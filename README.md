@@ -97,6 +97,26 @@ inside its memory budget:
 .venv\Scripts\python.exe -m pip install -r requirements-vision.txt
 ```
 
+## Staying out of your way
+
+The island sits where a maximised browser puts its tab strip, which would
+make it an obstacle. Move the pointer through it and it fades to glass
+and stops taking input, so your click lands on the tab underneath. Stop
+on it for half a second and it opens instead.
+
+Anything with buttons stays solid, because a warning you can see through
+and cannot click would be worse than no warning.
+
+Windows will not let one window do both: the style that makes a window
+ignore clicks also stops it receiving hover, so a faded island would be
+blind and could never come back. The pointer is therefore tracked
+separately, by reading its position a few times a second. A global mouse
+hook would have been the usual answer and is far too much access to take
+for the sake of fading a pill.
+
+Set `behaviour.hover_mode` to `expand` for open-on-hover instead, or
+`ignore` to make the island purely decorative.
+
 ## Controlling it
 
 Click the island when it is showing something passive, or right-click it
